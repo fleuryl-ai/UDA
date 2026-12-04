@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+
+HOST=$(hostname)
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CONF="$HERE/xinetd.conf"
+PID="$HERE/ncat.$HOST.pid"
+LOG="$HERE/mylog.$HOST"
+
+# Extraction automatique des paramètres depuis xinetd.conf
+PORT=$(grep -E '^\s*port\s*=' "$CONF" | awk -F'=' '{print $2}' | tr -d ' ')
+SERVER=$(grep -E '^\s*server\s*=' "$CONF" | awk -F'=' '{print $2}' | tr -d ' ')
+SERVER_ARGS=$(grep -E '^\s*server_args\s*=' "$CONF" | cut -d'=' -f2- | xargs)
+
+# Export des variables d'environnement définies dans xinetd.conf (si présentes)
+ENV_VARS=$(grep -E '^\s*env\s*=' "$CONF" | cut -d'=' -f2-)
+for var in $ENV_VARS; do
+    export "$var"
+done
+
+case "$1" in
+    start)
+        if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+            echo "rc.uda: already running (PID $(cat "$PID"))"
+            exit 0
+        fi
+        nohup ncat -lk -p "$PORT" -e "$SERVER $SERVER_ARGS" > "$LOG" 2>&1 &
+        echo $! > "$PID"
+        echo "rc.uda: started ncat on port $PORT (PID $(cat "$PID"))"
+        ;;
+    stop)
+        if [ -f "$PID" ]; then
+            kill "$(cat "$PID")" 2>/dev/null
+            rm -f "$PID"
+            echo "rc.uda: stopped"
+        else
+            echo "rc.uda: not running"
+        fi
+        ;;
+    status)
+        if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+            echo "rc.uda: server running on port $PORT (PID $(cat "$PID"))"
+        else
+            echo "rc.uda: server not running"
+        fi
+        ;;
+    *)
+        echo "USAGE: $0 start|stop|status"
+        exit 1
+        ;;
+esac
